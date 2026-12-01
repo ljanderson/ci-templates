@@ -1,0 +1,52 @@
+# Tests every template against known-clean fixtures in tests/fixtures/.
+# A template change that breaks a passing pipeline fails here before it is tagged.
+# The failing side (each gate blocking real findings) is proven by consumer repos.
+name: self-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: self-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  workflow-lint:
+    uses: ./.github/workflows/workflow-lint.yml
+    permissions:
+      contents: read
+      security-events: write
+
+  secrets:
+    uses: ./.github/workflows/secrets-scan.yml
+    permissions:
+      contents: read
+
+  sast:
+    uses: ./.github/workflows/sast.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      configs: p/python p/security-audit
+      path: tests/fixtures/app
+
+  container:
+    uses: ./.github/workflows/container-scan.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      context: tests/fixtures/app
+
+  iac:
+    uses: ./.github/workflows/iac-scan.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      working-directory: tests/fixtures/terraform
