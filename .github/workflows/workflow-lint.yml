@@ -34,8 +34,8 @@ jobs:
           V: ${{ inputs.actionlint-version }}
         run: |
           base="https://github.com/rhysd/actionlint/releases/download/v${V}"
-          curl -sSfLO "${base}/actionlint_${V}_linux_amd64.tar.gz"
-          curl -sSfLO "${base}/actionlint_${V}_checksums.txt"
+          curl -sSfLO "${base}/actionlint_${V}_linux_amd64.tar.gz" --retry 3 --retry-all-errors
+          curl -sSfLO "${base}/actionlint_${V}_checksums.txt" --retry 3 --retry-all-errors
           sha256sum --check --ignore-missing "actionlint_${V}_checksums.txt"
           tar xzf "actionlint_${V}_linux_amd64.tar.gz" actionlint
 
