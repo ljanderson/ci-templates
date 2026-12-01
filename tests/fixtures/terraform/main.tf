@@ -26,7 +26,7 @@ resource "aws_kms_key" "logs" {
   # Key policies require Resource "*" (it means "this key"). Defined inline so
   # IAM-policy checks meant for identity policies do not misfire on it.
   policy = jsonencode({
-    Version   = "2012-10-17"
+    Version = "2012-10-17"
     Statement = [{
       Sid       = "AccountAdmin"
       Effect    = "Allow"

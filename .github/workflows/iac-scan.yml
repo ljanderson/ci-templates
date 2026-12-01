@@ -84,7 +84,7 @@ jobs:
           SOFT_FAIL: ${{ inputs.soft-fail }}
         run: |
           args=(-d "$TF_DIR" --framework terraform --compact
-                -o cli -o sarif --output-file-path console,checkov.sarif)
+                -o cli -o sarif --output-file-path "console,checkov.sarif")
           [ -n "$SKIP_CHECKS" ] && args+=(--skip-check "$SKIP_CHECKS")
           [ "$SOFT_FAIL" = "true" ] && args+=(--soft-fail)
           checkov "${args[@]}"
