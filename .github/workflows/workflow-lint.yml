@@ -1,0 +1,77 @@
+# Reusable workflow: lint GitHub Actions workflows.
+# actionlint catches syntax and expression errors; zizmor catches security
+# problems such as template injection, unpinned actions, and excessive permissions.
+name: workflow-lint
+
+on:
+  workflow_call:
+    inputs:
+      actionlint-version:
+        type: string
+        default: "1.7.12"
+      zizmor-version:
+        type: string
+        default: "1.33.1"
+      runs-on:
+        type: string
+        default: ubuntu-latest
+
+permissions: {}
+
+jobs:
+  actionlint:
+    name: actionlint
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint (checksum verified)
+        env:
+          V: ${{ inputs.actionlint-version }}
+        run: |
+          base="https://github.com/rhysd/actionlint/releases/download/v${V}"
+          curl -sSfLO "${base}/actionlint_${V}_linux_amd64.tar.gz"
+          curl -sSfLO "${base}/actionlint_${V}_checksums.txt"
+          sha256sum --check --ignore-missing "actionlint_${V}_checksums.txt"
+          tar xzf "actionlint_${V}_linux_amd64.tar.gz" actionlint
+
+      - name: Run actionlint
+        run: ./actionlint -color
+
+  zizmor:
+    name: zizmor
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install zizmor
+        env:
+          ZIZMOR_VERSION: ${{ inputs.zizmor-version }}
+        run: pip install "zizmor==${ZIZMOR_VERSION}"
+
+      - name: Run zizmor
+        env:
+          GH_TOKEN: ${{ github.token }} # enables online audits, e.g. impostor-commit checks on SHA pins
+        run: |
+          zizmor --format sarif . > zizmor.sarif || true
+          zizmor .
+
+      - name: Upload results to Security tab
+        if: always() && hashFiles('zizmor.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: zizmor.sarif
+          category: zizmor

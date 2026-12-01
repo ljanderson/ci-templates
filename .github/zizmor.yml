@@ -1,0 +1,6 @@
+rules:
+  # GitHub added "$/..." self-repository references in July 2026, but actionlint
+  # does not accept that syntax yet. Keep "./..." until both linters agree, then
+  # remove this override.
+  self-repository:
+    disable: true
