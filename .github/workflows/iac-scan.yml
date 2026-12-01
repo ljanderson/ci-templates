@@ -1,0 +1,97 @@
+# Reusable workflow: Terraform hygiene (fmt, validate) plus Checkov policy scan.
+# Nothing is planned or applied; no cloud credentials are used.
+name: iac-scan
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory containing the Terraform root module.
+        type: string
+        default: terraform
+      skip-checks:
+        description: Comma-separated Checkov check IDs to skip (document why in the caller).
+        type: string
+        default: ""
+      soft-fail:
+        description: Report findings without failing the job.
+        type: boolean
+        default: false
+      terraform-version:
+        type: string
+        default: "1.14.0"
+      checkov-version:
+        type: string
+        default: "3.4.12"
+      runs-on:
+        type: string
+        default: ubuntu-latest
+
+permissions: {}
+
+jobs:
+  terraform:
+    name: terraform-validate
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ inputs.terraform-version }}
+          terraform_wrapper: false
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive -diff
+
+      - name: terraform init
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate
+
+  checkov:
+    name: checkov
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Checkov
+        env:
+          CHECKOV_VERSION: ${{ inputs.checkov-version }}
+        run: pip install "checkov==${CHECKOV_VERSION}"
+
+      - name: Run Checkov
+        env:
+          TF_DIR: ${{ inputs.working-directory }}
+          SKIP_CHECKS: ${{ inputs.skip-checks }}
+          SOFT_FAIL: ${{ inputs.soft-fail }}
+        run: |
+          args=(-d "$TF_DIR" --framework terraform --compact
+                -o cli -o sarif --output-file-path console,checkov.sarif)
+          [ -n "$SKIP_CHECKS" ] && args+=(--skip-check "$SKIP_CHECKS")
+          [ "$SOFT_FAIL" = "true" ] && args+=(--soft-fail)
+          checkov "${args[@]}"
+
+      - name: Upload results to Security tab
+        if: always() && hashFiles('checkov.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: checkov.sarif
+          category: checkov

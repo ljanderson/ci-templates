@@ -1,0 +1,78 @@
+# Reusable workflow: build a container image and scan it with Trivy.
+# The full report goes to the Security tab; the gate fails on fixable findings
+# at or above the chosen severity.
+name: container-scan
+
+on:
+  workflow_call:
+    inputs:
+      context:
+        description: Docker build context.
+        type: string
+        default: .
+      dockerfile:
+        type: string
+        default: Dockerfile
+      severity:
+        description: Severities that fail the build.
+        type: string
+        default: HIGH,CRITICAL
+      ignore-unfixed:
+        description: Only gate on vulnerabilities that have a fix available.
+        type: boolean
+        default: true
+      trivy-version:
+        type: string
+        default: v0.76.2
+      runs-on:
+        type: string
+        default: ubuntu-latest
+
+permissions: {}
+
+jobs:
+  trivy:
+    name: trivy
+    runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      IMAGE: scan-target:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        env:
+          CONTEXT: ${{ inputs.context }}
+          DOCKERFILE: ${{ inputs.dockerfile }}
+        run: docker build -t "$IMAGE" -f "$CONTEXT/$DOCKERFILE" "$CONTEXT"
+
+      - name: Scan image (full report)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          version: ${{ inputs.trivy-version }}
+          format: sarif
+          output: trivy.sarif
+          exit-code: "0"
+
+      - name: Upload results to Security tab
+        if: always() && hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy.sarif
+          category: trivy
+
+      - name: Gate on severity
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.IMAGE }}
+          version: ${{ inputs.trivy-version }}
+          skip-setup-trivy: true
+          format: table
+          severity: ${{ inputs.severity }}
+          ignore-unfixed: ${{ inputs.ignore-unfixed }}
+          exit-code: "1"
